@@ -1,0 +1,35 @@
+{
+  "format": "TEC-form-draft-v1",
+  "tender": "DEMO-001",
+  "part": "DMM-01",
+  "qty": "02 (Two)",
+  "product": "Digital Multimeter",
+  "nextId": 7,
+  "rows": [
+    {
+      "id": 1,
+      "text": "Display: Digital LCD display with clear reading indication.",
+      "classification": "Essential"
+    },
+    {
+      "id": 2,
+      "text": "Measurement: AC/DC voltage, resistance and continuity measurement capability.",
+      "classification": "Essential"
+    },
+    {
+      "id": 3,
+      "text": "Accessories: Supply test leads and an operating manual with each instrument.",
+      "classification": "Essential"
+    },
+    {
+      "id": 4,
+      "text": "Warranty: Minimum 12 months from acceptance.",
+      "classification": "Essential"
+    },
+    {
+      "id": 5,
+      "text": "Protective carrying case shall be provided.",
+      "classification": "Desirable"
+    }
+  ]
+}

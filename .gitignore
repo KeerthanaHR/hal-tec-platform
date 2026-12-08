@@ -1,0 +1,17 @@
+/.venv*/
+/.vercel/
+__pycache__/
+.pytest_cache/
+.env*
+/data/
+/backups/
+/output/
+/samples/
+/HAL LOGO.jpg
+/PROJECT_DEATISL.md
+*.db
+*.db-shm
+*.db-wal
+*.pdf
+*.xlsx
+*.log

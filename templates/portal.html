@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HAL TEC | Unified Automation Platform</title>
+  <link rel="stylesheet" href="/css/portal.css?v=11">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <a class="brand" href="/dashboard">
+          <div class="brand-mark"><img src="/img/hal-logo.jpg" alt="HAL Logo" class="brand-logo"></div>
+          <div class="brand-text">
+            <strong>HAL TEC</strong>
+            <span>Automation</span>
+          </div>
+        </a>
+        <button id="sidebarToggle" class="sidebar-toggle" type="button" title="Collapse or expand sidebar" aria-label="Toggle sidebar">⇄</button>
+      </div>
+
+      <nav aria-label="Primary" class="nav-groups">
+        <div class="nav-label">Overview</div>
+        <a href="/dashboard" data-route="dashboard">
+          <span class="nav-ico">▦</span>
+          <span class="nav-text">Dashboard</span>
+          <span class="nav-badge" id="navTotalBadge">0</span>
+        </a>
+
+        <div class="nav-label" data-section="stage1">Stage I · Form Control</div>
+        <a href="/forms" data-route="forms" data-roles="HOD Admin,Form Creator,TEC Evaluator">
+          <span class="nav-ico">▤</span>
+          <span class="nav-text">Form History</span>
+        </a>
+        <a href="/forms/new" data-route="forms/new" data-roles="HOD Admin,Form Creator">
+          <span class="nav-ico">＋</span>
+          <span class="nav-text">Create Form</span>
+        </a>
+        <a href="/templates" data-route="templates" data-roles="HOD Admin,Form Creator">
+          <span class="nav-ico">◇</span>
+          <span class="nav-text">Templates</span>
+        </a>
+
+        <div class="nav-label" data-section="stage2">Stage II · Evaluation</div>
+        <a href="/evaluate" data-route="evaluate" data-roles="HOD Admin,TEC Evaluator">
+          <span class="nav-ico">⚖</span>
+          <span class="nav-text">Evaluate Vendors</span>
+        </a>
+        <a href="/statements" data-route="statements" data-roles="HOD Admin,TEC Evaluator">
+          <span class="nav-ico">▥</span>
+          <span class="nav-text">Statement History</span>
+        </a>
+
+        <div class="nav-label" data-section="system">System &amp; RBAC</div>
+        <a href="/audit" data-route="audit" data-roles="HOD Admin">
+          <span class="nav-ico">◷</span>
+          <span class="nav-text">Audit Trail</span>
+        </a>
+        <a href="/admin" data-route="admin" data-roles="HOD Admin">
+          <span class="nav-ico">⚙</span>
+          <span class="nav-text">HOD Admin &amp; IDs</span>
+        </a>
+      </nav>
+
+      <div class="server-card">
+        <span class="online-dot"></span>
+        <div>
+          <strong>LAN System</strong>
+          <small id="serverState">Checking server…</small>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="menuButton" class="menu-button" aria-label="Open navigation">☰</button>
+          <div class="global-search">
+            <span class="search-ico">🔍</span>
+            <input id="globalSearch" type="search" placeholder="Search forms or tenders (Ctrl+K)" aria-label="Quick search">
+            <kbd>⌘K</kbd>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="page-crumb">
+            <strong id="pageTitle">Dashboard</strong>
+            <span id="pageSubtitle">Stage I &amp; II</span>
+          </div>
+
+          <div class="profile-menu-wrap" id="profileMenuWrap">
+            <button type="button" class="user-chip" id="profileBtn" aria-haspopup="true" aria-expanded="false" title="Profile, Appearance &amp; Settings">
+              <span class="avatar" id="userInitials">--</span>
+              <div class="user-meta">
+                <strong id="userName">Loading…</strong>
+                <small id="userRole">—</small>
+              </div>
+              <span class="muted" style="font-size:.75rem;margin-left:2px">▾</span>
+            </button>
+
+            <div class="profile-dropdown" id="profileDropdown" hidden role="menu">
+              <div class="pd-header">
+                <span class="avatar" id="pdInitials">--</span>
+                <div style="min-width:0">
+                  <strong id="pdName">Loading…</strong>
+                  <small id="pdEmail">—</small>
+                </div>
+              </div>
+
+              <div class="pd-section">
+                <div class="pd-label">1. Appearance</div>
+                <div class="theme-pills" id="themePills">
+                  <button type="button" data-theme-choice="light">☀ Light</button>
+                  <button type="button" data-theme-choice="dark">☾ Dark</button>
+                </div>
+              </div>
+
+              <div class="pd-divider"></div>
+              <button type="button" class="pd-item" id="openSettingsBtn" role="menuitem"><span>⚙</span>Profile Settings</button>
+              <button type="button" class="pd-item" id="openChangePwdBtn" role="menuitem"><span>🔑</span>Change Password</button>
+              <div class="pd-divider"></div>
+              <button type="button" class="pd-item danger" id="logoutBtn" role="menuitem"><span>⏻</span>Sign Out</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main id="app" tabindex="-1"></main>
+
+      <footer>
+        <span>HAL TEC Unified Platform · Stage I Form Control + Stage II Evaluation</span>
+        <span>Offline LAN Mode</span>
+      </footer>
+    </div>
+  </div>
+  <div class="backdrop" id="backdrop"></div>
+
+  <!-- Profile Settings Modal -->
+  <dialog id="profileSettingsDialog" class="account-dialog">
+    <div class="account-head">
+      <h3>Profile Settings</h3>
+      <button type="button" class="button" id="closeSettingsBtn" style="padding:4px 10px">✕</button>
+    </div>
+    <form id="profileSettingsForm" class="account-body">
+      <div class="avatar-upload-row">
+        <span class="avatar avatar-lg" id="setAvatarPreview">--</span>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <label class="button" style="cursor:pointer;font-size:.82rem;padding:6px 12px">
+            Upload Profile Picture
+            <input type="file" id="setAvatarInput" accept="image/*" hidden>
+          </label>
+          <button type="button" class="button" id="removeAvatarBtn" style="font-size:.78rem;padding:4px 10px">Remove Picture</button>
+        </div>
+      </div>
+      <div class="field-grid-2">
+        <div class="field"><label for="setFullName">Full Name</label><input id="setFullName" required></div>
+        <div class="field"><label for="setPhone">Contact Number</label><input id="setPhone" placeholder="e.g. +91 98765 43210"></div>
+        <div class="field"><label for="setEmail">Email / User ID</label><input id="setEmail" disabled></div>
+        <div class="field"><label for="setRole">Assigned Role</label><input id="setRole" disabled></div>
+        <div class="field"><label for="setDept">Department</label><input id="setDept"></div>
+        <div class="field"><label for="setDesig">Designation</label><input id="setDesig" placeholder="e.g. Senior Manager"></div>
+      </div>
+      <div id="profileSaveMsg" class="muted"></div>
+      <button type="submit" class="button primary">Save Profile Settings</button>
+    </form>
+  </dialog>
+
+  <!-- Change Password Modal -->
+  <dialog id="changePwdDialog" class="account-dialog">
+    <div class="account-head">
+      <h3>Change Password</h3>
+      <button type="button" class="button" id="closePwdBtn" style="padding:4px 10px">✕</button>
+    </div>
+    <form id="selfPwdForm" class="account-body">
+      <div class="field"><label for="curPwd">Current Password</label><input id="curPwd" type="password" required></div>
+      <div class="field"><label for="newPwd">New Password (min 4 chars)</label><input id="newPwd" type="password" required minlength="4"></div>
+      <div id="selfPwdMsg" class="muted"></div>
+      <button type="submit" class="button primary">Update Password</button>
+    </form>
+  </dialog>
+
+  <script src="/js/app.js?v=17"></script>
+  <script src="/js/portal.js?v=13"></script>
+</body>
+</html>

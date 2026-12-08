@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HAL TEC | Sign In</title>
+  <style>
+    :root{
+      --bg:#F8F7FA;--card:#FFFFFF;--primary:#7367F0;--primary-hover:#685DD8;
+      --primary-soft:rgba(115,103,240,.12);--text:#4B465C;--muted:#827E91;
+      --border:#DBDADE;--green:#28C76F;--cyan:#00CFE8;--danger:#EA5455;
+    }
+    :root[data-theme="dark"]{
+      --bg:#25293C;--card:#2F3349;--text:#CFD3EC;--muted:#8692D0;--border:#434968;
+    }
+    :root[data-theme="dark"] .auth-panel{background:#2F3349;border-left-color:#434968}
+    :root[data-theme="dark"] .float-card{background:#2F3349;border-color:#434968}
+    :root[data-theme="dark"] .field input{background:#25293C;color:#E4E6F4}
+    :root[data-theme="dark"] .auth-visual::before{opacity:0.06;filter:invert(1)}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;font-family:"Inter","Segoe UI Variable","Segoe UI",-apple-system,BlinkMacSystemFont,"Roboto","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;background:var(--card);color:var(--text);display:flex}
+    .auth-wrapper{display:grid;grid-template-columns:1.65fr 1fr;width:100%;min-height:100vh}
+    .auth-visual{position:relative;background:var(--bg);padding:32px 40px;display:flex;flex-direction:column;justify-content:center;align-items:center;overflow:hidden;isolation:isolate}
+    .auth-visual::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:url("/img/hal-logo.jpg") center center / 480px no-repeat;opacity:0.055}
+    .brand{position:absolute;top:28px;left:36px;display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--text)}
+    .brand-mark{width:42px;height:42px;border-radius:10px;background:#fff;border:1px solid #EBE9F1;padding:3px;display:grid;place-items:center;box-shadow:0 4px 12px rgba(47,43,61,.08);overflow:hidden}
+    .brand-mark img{width:100%;height:100%;object-fit:contain;display:block}
+    .brand strong{font-size:1.25rem;letter-spacing:-.02em}
+    .visual-stage{position:relative;width:100%;max-width:560px;height:440px;display:grid;place-items:center}
+    .ring{position:absolute;width:360px;height:360px;border-radius:50%;border:1px solid #EAE8F0;background:radial-gradient(circle,rgba(115,103,240,.06) 0%,rgba(255,255,255,0) 70%)}
+    .float-card{position:absolute;background:#fff;border-radius:12px;padding:16px 18px;box-shadow:0 10px 30px rgba(47,43,61,.08);border:1px solid #F1F0F5;width:168px}
+    .float-card.left{top:28px;left:18px}
+    .float-card.right{bottom:46px;right:18px}
+    .float-card small{display:block;color:var(--muted);font-size:.75rem;margin-bottom:2px}
+    .float-card strong{font-size:1.25rem;color:var(--text)}
+    .float-card .delta{font-size:.78rem;font-weight:600;color:var(--green);margin-left:6px}
+    .auth-panel{display:flex;flex-direction:column;justify-content:center;padding:48px 52px;background:#fff;border-left:1px solid #F1F0F5}
+    .auth-box{width:100%;max-width:380px;margin:0 auto}
+    h1{margin:0 0 6px;font-size:1.55rem;font-weight:600;color:var(--text)}
+    .sub{margin:0 0 22px;color:var(--muted);font-size:.93rem;line-height:1.45}
+    .demo-box{background:var(--primary-soft);color:var(--primary);border-radius:8px;padding:12px 14px;font-size:.82rem;line-height:1.55;margin-bottom:22px}
+    .demo-box button{background:none;border:0;color:var(--primary);font-weight:700;cursor:pointer;padding:0;text-decoration:underline;font-family:inherit;font-size:inherit}
+    .field{margin-bottom:16px}
+    .field label{display:block;font-size:.82rem;font-weight:500;margin-bottom:6px;color:var(--text)}
+    .input-wrap{position:relative}
+    .field input{width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:8px;font:inherit;font-size:.93rem;color:var(--text);outline:none;transition:border-color .15s,box-shadow .15s}
+    .field input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(115,103,240,.14)}
+    .eye-btn{position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--muted);cursor:pointer;font-size:.95rem;padding:4px}
+    .row-between{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;font-size:.86rem}
+    .check{display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--text)}
+    .check input{accent-color:var(--primary);width:16px;height:16px}
+    .link{color:var(--primary);text-decoration:none;font-weight:500}
+    .btn-primary{width:100%;padding:11px 16px;border:0;border-radius:8px;background:var(--primary);color:#fff;font:inherit;font-size:.95rem;font-weight:600;cursor:pointer;box-shadow:0 4px 12px rgba(115,103,240,.32);transition:background .15s,transform .1s}
+    .btn-primary:hover{background:var(--primary-hover)}
+    .btn-primary:active{transform:translateY(1px)}
+    .error-msg{color:var(--danger);font-size:.84rem;margin-bottom:14px;min-height:18px}
+    .foot-note{margin-top:22px;text-align:center;font-size:.84rem;color:var(--muted)}
+    @media (max-width:960px){.auth-wrapper{grid-template-columns:1fr}.auth-visual{display:none}.auth-panel{padding:36px 24px}}
+  </style>
+</head>
+<body>
+  <div class="auth-wrapper">
+    <section class="auth-visual" aria-hidden="true">
+      <a class="brand" href="/dashboard">
+        <div class="brand-mark"><img src="/img/hal-logo.jpg" alt="HAL Logo"></div>
+        <strong>HAL TEC</strong>
+      </a>
+      <div class="visual-stage">
+        <div class="ring"></div>
+        <div class="float-card left">
+          <div style="font-weight:600;font-size:.86rem">Forms Issued</div>
+          <small>Stage I Control</small>
+          <svg viewBox="0 0 130 42" width="130" height="42" style="margin:6px 0">
+            <polyline fill="none" stroke="#00CFE8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="6,34 30,22 52,28 78,10 100,18 124,6"/>
+            <circle cx="30" cy="22" r="3" fill="#00CFE8"/><circle cx="78" cy="10" r="3" fill="#00CFE8"/><circle cx="124" cy="6" r="3.5" fill="#7367F0"/>
+          </svg>
+          <div><strong>128</strong><span class="delta">+14.2%</span></div>
+        </div>
+
+        <svg viewBox="0 0 240 280" width="230" height="270" style="z-index:1">
+          <ellipse cx="120" cy="256" rx="74" ry="12" fill="rgba(115,103,240,0.12)"/>
+          <rect x="74" y="54" width="92" height="122" rx="14" fill="#FFFFFF" stroke="#E4E2EE" stroke-width="2"/>
+          <rect x="92" y="74" width="56" height="8" rx="4" fill="#7367F0"/>
+          <rect x="92" y="94" width="44" height="6" rx="3" fill="#D8D6E4"/>
+          <rect x="92" y="108" width="56" height="6" rx="3" fill="#D8D6E4"/>
+          <rect x="92" y="122" width="38" height="6" rx="3" fill="#D8D6E4"/>
+          <circle cx="146" cy="152" r="16" fill="#28C76F"/>
+          <path d="M139 152 l5 5 l9 -10" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="52" y="188" width="136" height="52" rx="10" fill="#7367F0"/>
+          <text x="120" y="213" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700" font-family="Public Sans,Segoe UI,sans-serif">HAL TEC SYSTEM</text>
+          <text x="120" y="229" text-anchor="middle" fill="rgba(255,255,255,0.85)" font-size="9.5" font-family="Public Sans,Segoe UI,sans-serif">OFFLINE LAN · STAGE I &amp; II</text>
+        </svg>
+
+        <div class="float-card right">
+          <div style="font-weight:600;font-size:.86rem">Evaluations</div>
+          <small>Stage II Statements</small>
+          <svg viewBox="0 0 130 42" width="130" height="42" style="margin:6px 0">
+            <rect x="8" y="18" width="10" height="20" rx="4" fill="#E8E6FC"/><rect x="8" y="24" width="10" height="14" rx="4" fill="#7367F0"/>
+            <rect x="28" y="10" width="10" height="28" rx="4" fill="#E8E6FC"/><rect x="28" y="16" width="10" height="22" rx="4" fill="#7367F0"/>
+            <rect x="48" y="22" width="10" height="16" rx="4" fill="#E8E6FC"/><rect x="48" y="26" width="10" height="12" rx="4" fill="#7367F0"/>
+            <rect x="68" y="6" width="10" height="32" rx="4" fill="#E8E6FC"/><rect x="68" y="12" width="10" height="26" rx="4" fill="#7367F0"/>
+            <rect x="88" y="14" width="10" height="24" rx="4" fill="#E8E6FC"/><rect x="88" y="19" width="10" height="19" rx="4" fill="#7367F0"/>
+            <rect x="108" y="8" width="10" height="30" rx="4" fill="#E8E6FC"/><rect x="108" y="14" width="10" height="24" rx="4" fill="#28C76F"/>
+          </svg>
+          <div><strong>96.4%</strong><span class="delta">+12.6%</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="auth-panel">
+      <div class="auth-box">
+        <h1>Welcome to HAL TEC! 👋</h1>
+        <p class="sub">Please sign in to manage technical specifications and vendor compliance evaluations.</p>
+
+        <!-- offline-demo:start -->
+        <div class="demo-box">
+          <div><b>HOD Admin:</b> <button type="button" data-fill="hod@hal.local" data-pass="admin123">hod@hal.local</button> / <b>admin123</b></div>
+          <div><b>Form Team:</b> <button type="button" data-fill="forms@hal.local" data-pass="forms123">forms@hal.local</button> / <b>forms123</b></div>
+          <div><b>TEC Eval Team:</b> <button type="button" data-fill="tec@hal.local" data-pass="tec123">tec@hal.local</button> / <b>tec123</b></div>
+        </div>
+        <!-- offline-demo:end -->
+
+        <form id="loginForm">
+          <div class="field">
+            <label for="email">Email / User ID</label>
+            <input id="email" type="email" required autocomplete="username">
+          </div>
+          <div class="field">
+            <label for="password">Password</label>
+            <div class="input-wrap">
+              <input id="password" type="password" required autocomplete="current-password">
+              <button type="button" class="eye-btn" id="togglePass" aria-label="Toggle password visibility">👁</button>
+            </div>
+          </div>
+          <div class="row-between">
+            <label class="check"><input type="checkbox" id="remember" checked> Remember me</label>
+          </div>
+          <div class="error-msg" id="loginError"></div>
+          <button class="btn-primary" type="submit" id="loginBtn">Sign In</button>
+        </form>
+
+        <div class="foot-note" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <span>HAL · Offline LAN Automation</span>
+          <button type="button" id="loginThemeBtn" style="background:none;border:1px solid var(--border);border-radius:6px;padding:4px 10px;color:var(--text);cursor:pointer;font:inherit;font-size:.78rem">☀ Light</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const THEME_KEY = 'hal_tec_theme';
+    function applyLoginTheme(mode) {
+      const resolved = mode === 'dark' ? 'dark' : 'light';
+      document.documentElement.dataset.theme = resolved;
+      const btn = document.getElementById('loginThemeBtn');
+      if (btn) btn.textContent = resolved === 'dark' ? '☾ Dark' : '☀ Light';
+    }
+    let savedTheme = localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
+    applyLoginTheme(savedTheme);
+    document.getElementById('loginThemeBtn').onclick = () => {
+      savedTheme = savedTheme === 'light' ? 'dark' : 'light';
+      localStorage.setItem(THEME_KEY, savedTheme);
+      applyLoginTheme(savedTheme);
+    };
+
+    const emailEl = document.getElementById('email');
+    const passEl = document.getElementById('password');
+    const errEl = document.getElementById('loginError');
+
+    document.querySelectorAll('[data-fill]').forEach(btn => {
+      btn.onclick = () => {
+        emailEl.value = btn.dataset.fill;
+        passEl.value = btn.dataset.pass;
+        errEl.textContent = '';
+      };
+    });
+
+    document.getElementById('togglePass').onclick = () => {
+      passEl.type = passEl.type === 'password' ? 'text' : 'password';
+    };
+
+    document.getElementById('loginForm').onsubmit = async (e) => {
+      e.preventDefault();
+      errEl.textContent = '';
+      const btn = document.getElementById('loginBtn');
+      btn.disabled = true;
+      btn.textContent = 'Signing in…';
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: emailEl.value,
+            password: passEl.value,
+            remember: document.getElementById('remember').checked
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw Error(data.detail || 'Sign in failed');
+        location.href = '/dashboard';
+      } catch (err) {
+        errEl.textContent = err.message;
+        btn.disabled = false;
+        btn.textContent = 'Sign In';
+      }
+    };
+  </script>
+</body>
+</html>

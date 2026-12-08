@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HAL TEC | Technical Specification Form Generator</title>
+  <link rel="stylesheet" href="/css/style.css?v=6">
+</head>
+<body>
+  <header>
+    <div style="display:flex;align-items:center;gap:12px">
+      <div class="brand-mark">H</div>
+      <div>
+        <b>HAL | TEC Automation System</b>
+        <small>Stage I · Technical specification preparation</small>
+      </div>
+    </div>
+    <div class="header-links">
+      <a id="dashboardLink" href="/dashboard">← Back to Dashboard</a>
+      <span class="save-state" id="saveState">Saved locally</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="intro">
+      <div>
+        <h1>Technical Specification Form Generator</h1>
+        <p id="recordSummary">Your draft is saved automatically in this browser.</p>
+      </div>
+      <div class="actions">
+        <button id="example">Load example</button>
+        <button id="reset">New blank form</button>
+      </div>
+    </div>
+
+    <section class="panel import-panel">
+      <div class="head">
+        <div>
+          <h2>Import a normal PDF</h2>
+          <span class="hint">Extract selectable text from a non-fillable PDF and map it into an editable fillable-form draft.</span>
+        </div>
+        <span class="pill">Text-based PDF</span>
+      </div>
+      <div class="body import-tools">
+        <div>
+          <label for="normalPdfInput">Source PDF</label>
+          <input id="normalPdfInput" type="file" accept=".pdf,application/pdf">
+          <div class="hint">Detected fields and requirements remain fully editable. Source vendor-compliance answers are ignored.</div>
+        </div>
+        <button type="button" class="primary" id="importPdf">Extract &amp; map PDF</button>
+      </div>
+      <div class="foot hint" id="importSummary">Image-only scans are processed locally with OCR; always verify the mapped text.</div>
+    </section>
+
+    <section class="panel template-panel">
+      <div class="head">
+        <div>
+          <h2>Reusable templates</h2>
+          <span class="hint">Load a saved layout and its common details, then edit it as a new form.</span>
+        </div>
+        <span class="pill" id="templateStorage">Checking storage...</span>
+      </div>
+      <div class="body template-tools">
+        <div>
+          <label for="templateSelect">Choose template</label>
+          <select id="templateSelect"><option value="">Select a template</option></select>
+        </div>
+        <div class="actions">
+          <button id="loadTemplate" class="primary">Load as new form</button>
+          <button id="saveTemplate">Save current as template</button>
+          <button id="deleteTemplate" class="danger">Delete template</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="head">
+        <div>
+          <h2>Tender &amp; product details</h2>
+          <span class="hint">Only fields marked Mandatory are included in the final PDF. Unchecked fields remain saved in the draft.</span>
+        </div>
+        <span class="pill">* Mandatory and included</span>
+      </div>
+      <div class="body fields" id="detailFields"></div>
+      <div class="foot"><button class="primary" id="addField">+ Add detail field</button></div>
+    </section>
+
+    <section class="panel">
+      <div class="head">
+        <div>
+          <h2>Technical specifications</h2>
+          <span class="hint">Only checked specifications are included in the final PDF. Unchecked rows remain saved in the draft.</span>
+        </div>
+        <span class="pill" id="count"></span>
+      </div>
+      <div class="scroller">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:65px">Sl. no.</th>
+              <th>Technical specification / requirement</th>
+              <th>Essential / Desirable</th>
+              <th style="width:135px">Final form</th>
+              <th style="width:90px">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="foot"><button class="primary" id="add">+ Add technical specification</button></div>
+    </section>
+
+    <section class="panel" id="referencePanel">
+      <div class="head">
+        <div><h2>Reference attachments</h2><span class="hint">Add product images, drawings or circuit diagrams as reference pages in the vendor PDF.</span></div>
+      </div>
+      <div class="body fields">
+        <div>
+          <label for="referenceFile">Reference file</label>
+          <input type="file" id="referenceFile" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+          <span class="hint">PDF, PNG or JPEG up to 50 MB per file.</span>
+        </div>
+        <div>
+          <label for="referencePages">PDF pages (optional)</label>
+          <input type="text" id="referencePages" maxlength="200" placeholder="e.g. 7-11 or 1,3,5-7">
+          <span class="hint">Leave blank to include every page.</span>
+        </div>
+      </div>
+      <div class="foot">
+        <button type="button" class="primary" id="addReference">Add reference</button>
+        <span class="status" id="referenceStatus" role="status"></span>
+      </div>
+      <div class="body" id="referenceList" hidden></div>
+    </section>
+
+    <section class="panel">
+      <div class="head"><h2>Vendor response fields</h2></div>
+      <div class="body fields">
+        <div><label>Vendor / company name</label><input disabled placeholder="Filled by vendor in PDF"></div>
+        <div>
+          <label for="demoChoice">Compliance dropdown (example)</label>
+          <select id="demoChoice">
+            <option value="">Select compliance</option>
+            <option>Complied</option>
+            <option>Not Complied</option>
+          </select>
+        </div>
+        <div><label>Remarks / deviations</label><input disabled placeholder="Filled by vendor in PDF"></div>
+      </div>
+    </section>
+
+    <div class="bottom">
+      <div><div id="status" role="status" class="status"></div></div>
+      <div class="actions">
+        <button id="saveHistory" hidden>Save draft to history</button>
+        <button id="issueForm" hidden>Issue &amp; store PDF</button>
+        <button id="preview">Preview PDF</button>
+        <button id="generate" class="primary">Download fillable PDF</button>
+      </div>
+    </div>
+
+    <footer>TEC Form Generator · HAL TEC Unified Platform</footer>
+  </main>
+
+  <dialog id="dialog">
+    <div class="head">
+      <div>
+        <h2>Fillable PDF preview</h2>
+        <span id="pageCount" class="hint"></span>
+      </div>
+      <div class="actions">
+        <a id="openActualPDF" class="button-link" target="_blank" rel="noopener">Open actual PDF ↗</a>
+        <button id="previewDownload" class="primary">Download PDF</button>
+        <button id="close">Close</button>
+      </div>
+    </div>
+    <div id="previewPages" class="preview-pages" tabindex="0" aria-label="PDF page preview"></div>
+    <div class="foot hint">This built-in preview uses the PDF page layout. Try the fields here; test entries are not exported. Open or download the actual PDF to fill and save responses in a PDF reader.</div>
+  </dialog>
+
+  <script src="/js/app.js?v=17"></script>
+</body>
+</html>
