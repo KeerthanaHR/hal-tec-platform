@@ -8,6 +8,8 @@ from typing import Any
 
 from pypdf import PdfReader
 
+from .pdf_extractor import DOCUMENT_CLASSIFICATION, extract_acroform_pdf
+
 
 STANDARD_FIELDS = (
     ("tender", "Tender / Enquiry number", 100, ("tender / enquiry no", "tender / enquiry number", "tender", "tender no", "tender number", "enquiry", "enquiry no", "rfq", "rfq no")),
@@ -15,12 +17,22 @@ STANDARD_FIELDS = (
     ("qty", "Quantity", 60, ("qty", "quantity", "required quantity")),
     ("product", "Product description", 180, ("product", "product description", "item description", "description", "equipment", "equipment name")),
 )
+REFERENCE_FIELDS = (
+    ("document_reference", "Document reference", 100, ("document reference",)),
+    ("revision", "Revision / issue date", 100, ("revision issue date", "revision")),
+)
 
 _NUMBERED_LINE = re.compile(r"^\s*(?:item\s*)?(\d{1,3})(?:[.)\s:-]+)(\S.+)$", re.IGNORECASE)
 _KEY_VALUE_LINE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 /&()._-]{1,60})\s*(?::|\s+-\s+)\s*(\S.*?)\s*$")
 _SPACE = re.compile(r"[ \t]+")
-_SERIAL_CELL = re.compile(r"^(?:\(?[A-Z]\)?|\(?[IVXLCDM]+\)?|\d{1,3}(?:\.\d+)?)\.?$", re.IGNORECASE)
+_NUMERIC_SERIAL = re.compile(r"\d{1,3}(?:\.\d+)*")
+_ENUMERATED_CLAUSE = re.compile(
+    r"^(?:\((?:\d+|[ivxlcdm]+)\)\s*|(?:\d{1,3}|[ivxlcdm]+)[.)]\s+)\S", re.IGNORECASE
+)
+_SERIAL_CELL = re.compile(r"^(?:\(?[A-Z]\)?|\(?[IVXLCDM]+\)?|\d{1,3}(?:\.\d+)*)\.?$", re.IGNORECASE)
 _CLASS_CELL = re.compile(r"^(?:e[a-z]*ential|des[a-z]*rable)$", re.IGNORECASE)
+_CLASS_HEADER = re.compile(r"^(?:classification|e[a-z]*ential des[a-z]*rable)$", re.IGNORECASE)
+_MAX_REQUIREMENT_SOURCE = 20_000
 _TABLE_HEADER = re.compile(
     r"(?:sl\s*\.?\s*no|\bs\s*/\s*n\b|serial\s*no|vendor\s+compl|essential\s*/\s*des|"
     r"detailed\s+specifications?)",
@@ -54,7 +66,7 @@ def _dedupe_cells(values: list[str]) -> list[str]:
     result: list[str] = []
     seen: set[str] = set()
     for value in values:
-        value = _clean(value)
+        value = _clean(value, _MAX_REQUIREMENT_SOURCE)
         key = value.casefold()
         if not value or key in seen:
             continue
@@ -72,8 +84,8 @@ def _content_from_cells(values: list[str]) -> tuple[str, str]:
     if not parts:
         return serial, ""
     if len(parts) == 1:
-        return serial, _clean(parts[0])
-    return serial, _clean(parts[0] + ": " + " - ".join(parts[1:]))
+        return serial, parts[0]
+    return serial, _clean(parts[0] + ": " + " - ".join(parts[1:]), _MAX_REQUIREMENT_SOURCE)
 
 
 def _section_from_cells(values: list[str]) -> str | None:
@@ -97,7 +109,43 @@ def _prefix_section(text: str, section: str) -> str:
         return text
     if text.casefold().startswith(section.casefold()):
         return text
-    return _clean(f"{section}: {text}")
+    return _clean(f"{section}: {text}", _MAX_REQUIREMENT_SOURCE)
+
+
+
+def _append_continuation(base: str, continuation: str) -> str:
+    """Keep continuation text while removing overlap between adjacent cells."""
+    existing = base.casefold().split()
+    incoming = continuation.split()
+    incoming_lower = [word.casefold() for word in incoming]
+    if f" {' '.join(incoming_lower)} " in f" {' '.join(existing)} ":
+        return base
+    for count in range(min(len(existing), len(incoming), 20), 1, -1):
+        if existing[-count:] == incoming_lower[:count]:
+            return f"{base} {' '.join(incoming[count:])}".rstrip()
+    return f"{base} | {continuation}" if base else continuation
+
+
+def _enumerated_parts(text: str) -> list[str]:
+    """Map a list within one table cell as separate checks."""
+    lines = text.splitlines()
+    starts = [index for index, line in enumerate(lines) if _ENUMERATED_CLAUSE.match(line.strip())]
+    if len(starts) < 2 or starts[0] != 0:
+        return [text]
+    return ["\n".join(lines[start:end]).strip() for start, end in zip(starts, starts[1:] + [len(lines)])]
+
+
+def _wrap_requirement(text: str) -> list[str]:
+    chunks = []
+    while len(text) > 1450:
+        split_at = max(text.rfind(separator, 0, 1450) for separator in (" | ", "\n", ". ", " "))
+        if split_at < 500:
+            split_at = 1450
+        chunks.append(text[:split_at].strip(" |"))
+        text = text[split_at:].strip(" |")
+    if text:
+        chunks.append(text)
+    return chunks
 
 
 def map_digital_table_matrices(
@@ -110,6 +158,7 @@ def map_digital_table_matrices(
     with their parent requirement and excludes pre-filled vendor answers.
     """
     rows: list[dict[str, Any]] = []
+    documents: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
     section = ""
     reference_pages: set[int] = set()
@@ -118,34 +167,67 @@ def map_digital_table_matrices(
     def finish_current() -> None:
         nonlocal current
         if current and current.get("text"):
-            full_text = _clean(current["text"], 20_000)
-            chunks: list[str] = []
-            while len(full_text) > 1450:
-                split_at = max(
-                    full_text.rfind(" | ", 0, 1450),
-                    full_text.rfind("\n", 0, 1450),
-                    full_text.rfind(". ", 0, 1450),
-                    full_text.rfind(" ", 0, 1450),
-                )
-                if split_at < 500:
-                    split_at = 1450
-                chunks.append(full_text[:split_at].strip(" |"))
-                full_text = full_text[split_at:].strip(" |")
-            if full_text:
-                chunks.append(full_text)
-            for chunk_index, chunk in enumerate(chunks):
-                item = dict(current)
-                item["id"] = len(rows) + 1
-                if chunk_index:
-                    source = item.get("sourceSerial") or str(item["id"] - 1)
-                    chunk = f"Continuation of requirement {source}: {chunk}"
-                item["text"] = _clean(chunk)
-                rows.append(item)
+            full_text = _clean(current["text"], _MAX_REQUIREMENT_SOURCE)
+            parts = [full_text] if current.get("requirement") else _enumerated_parts(full_text)
+            for part in parts:
+                chunks = _wrap_requirement(part)
+                for chunk_index, chunk in enumerate(chunks):
+                    item = dict(current)
+                    if len(chunks) > 1:
+                        item.pop("parameter", None)
+                        item.pop("requirement", None)
+                    item["id"] = len(rows) + 1
+                    if chunk_index:
+                        source = item.get("sourceSerial") or str(item["id"] - 1)
+                        chunk = f"Continuation of requirement {source}: {chunk}"
+                    item["text"] = _clean(chunk)
+                    rows.append(item)
         current = None
 
     for page_number, matrix in page_tables:
-        normalized = [[_clean(cell or "") for cell in raw_row] for raw_row in matrix]
-        flat = " ".join(cell for raw_row in normalized for cell in raw_row if cell)
+        normalized = [[_clean(cell or "", _MAX_REQUIREMENT_SOURCE) for cell in raw_row] for raw_row in matrix]
+        headers = [[_canonical_label(cell) for cell in row] for row in normalized]
+        document_header = next(
+            ((index, row.index("vendor response")) for index, row in enumerate(headers)
+             if "required documents" in row and "vendor response" in row),
+            None,
+        )
+        if document_header:
+            finish_current()
+            header_index, boundary = document_header
+            used_pages.add(page_number)
+            for row in normalized[header_index + 1:]:
+                cells = [cell.replace("\n", " ").strip() for cell in row[:boundary] if cell]
+                name = re.sub(r"^\d{1,3}[.)]?\s+", "", " ".join(cells)).strip()
+                if name and len(documents) < 500:
+                    documents.append({"id": len(documents) + 1, "name": name[:300]})
+            continue
+        structured_columns = next(
+            ((row.index(parameter), row.index(requirement))
+             for row in headers
+             for parameter, requirement in (
+                 ("parameter", "description"), ("parameter", "hal requirement"),
+                 ("detailed specifications", "parameters"),
+             )
+             if parameter in row and requirement in row),
+            None,
+        )
+        grouped_columns = next(
+            ((index, index + 1, index + 2)
+             for row in headers for index in range(len(row) - 2)
+             if row[index:index + 3] == ["parameter", "", "description"]),
+            None,
+        )
+        group_name = ""
+        group_classification = None
+        legacy_tec_table = any("technical specification" in row and "vendor remarks deviations" in row for row in headers)
+        classification_columns = [
+            index
+            for raw_row, labels in zip(normalized, headers)
+            if _TABLE_HEADER.search(" ".join(raw_row))
+            for index, label in enumerate(labels)
+            if _CLASS_HEADER.fullmatch(label)
+        ]
         positions = [
             index
             for raw_row in normalized
@@ -158,18 +240,18 @@ def map_digital_table_matrices(
             for index, cell in enumerate(raw_row)
             if re.search(r"compl(?:iance|ience|iances|iences)", cell, re.IGNORECASE)
         ]
-        has_compliance = bool(compliance_positions) or bool(re.search(r"vendor\s+compl", flat, re.IGNORECASE))
-        if not positions and not has_compliance:
+        boundaries = classification_columns or positions or compliance_positions
+        if not boundaries:
             reference_pages.add(page_number)
             continue
 
         # The first classification column is also the boundary before source answers.
         # Compliance-only annexures (test procedures) use the compliance column.
-        boundary = min(positions) if positions else min(compliance_positions)
-        compliance_only = not positions and has_compliance
+        boundary = min(boundaries)
+        compliance_only = not (positions or classification_columns)
         table_used = False
 
-        for raw_row in normalized:
+        for raw_row, source_row in zip(normalized, matrix):
             joined = " ".join(cell for cell in raw_row if cell)
             if not joined:
                 continue
@@ -177,7 +259,7 @@ def map_digital_table_matrices(
             cell_classes = [
                 (index, value)
                 for index, cell in enumerate(raw_row)
-                if (value := _classification_cell(cell))
+                if (not classification_columns or index >= boundary) and (value := _classification_cell(cell))
             ]
             classification = cell_classes[0][1] if cell_classes else None
             row_boundary = min(index for index, _value in cell_classes) if cell_classes else boundary
@@ -207,42 +289,61 @@ def map_digital_table_matrices(
                     section = possible_section
                 continue
 
+            numbered = bool(_NUMERIC_SERIAL.fullmatch(serial))
             possible_section = _section_from_cells(left)
-            if possible_section and classification is None and not (compliance_only and serial):
+            if possible_section and not numbered and classification is None and not (compliance_only and serial):
                 finish_current()
                 section = possible_section
                 continue
 
-            if classification and content:
+            if serial and not numbered and re.fullmatch(r"[\w /&-]+ specifications", content, re.IGNORECASE):
+                finish_current()
+                section = content
+                continue
+
+            parameter = ""
+            requirement = ""
+            if grouped_columns and max(grouped_columns) < len(left):
+                group_index, parameter_index, requirement_index = grouped_columns
+                if left[group_index]:
+                    group_name = left[group_index] if left[parameter_index] else ""
+                    group_classification = classification
+                if left[parameter_index] and left[requirement_index]:
+                    parameter = " - ".join(part for part in (group_name, left[parameter_index]) if part)
+                    requirement = " ".join((source_row[requirement_index] or "").split())
+                    content = f"{parameter}: {requirement}"
+                    classification = classification or group_classification
+            elif structured_columns and max(structured_columns) < len(left):
+                parameter_index, requirement_index = structured_columns
+                parameter = " ".join((source_row[parameter_index] or "").split())
+                requirement = " ".join((source_row[requirement_index] or "").split())
+                if parameter and section:
+                    parameter = section + " - " + parameter
+            elif legacy_tec_table and ": " in content:
+                parameter, requirement = (" ".join(part.split()) for part in content.split(": ", 1))
+
+            enumerated = bool(_ENUMERATED_CLAUSE.match(content)) and not serial
+            if content and (classification or numbered or enumerated or (compliance_only and serial)):
                 finish_current()
                 current = {
                     "text": _prefix_section(content, section),
-                    "classification": classification,
+                    "classification": classification or "Essential",
                     "required": True,
                     "sourcePage": page_number,
                 }
                 if serial:
                     current["sourceSerial"] = serial
+                if requirement:
+                    current.update(parameter=parameter, requirement=requirement)
+                if classification is None and not compliance_only:
+                    current["classificationInferred"] = True
                 table_used = True
                 continue
 
-            if compliance_only and serial and content:
-                finish_current()
-                current = {
-                    "text": _prefix_section(content, section),
-                    "classification": "Essential",
-                    "required": True,
-                    "sourcePage": page_number,
-                    "sourceSerial": serial,
-                }
-                table_used = True
-                continue
-
-            # A row without its own classification normally continues a merged
-            # parent cell (for example INPUT/OUTPUT parameter blocks).
             if current and content:
-                if content.casefold() not in current["text"].casefold():
-                    current["text"] = _clean(current["text"] + " | " + content, 20_000)
+                current["text"] = _append_continuation(current["text"], content)
+                if "requirement" in current:
+                    current["requirement"] = _append_continuation(current["requirement"], requirement or content)
                 table_used = True
 
         if table_used:
@@ -250,19 +351,22 @@ def map_digital_table_matrices(
 
     finish_current()
     reference_pages.difference_update(used_pages)
-    return {"rows": rows[:500], "referencePages": sorted(reference_pages), "layoutAware": bool(rows)}
+    return {"rows": rows[:500], "documents": documents, "referencePages": sorted(reference_pages), "layoutAware": bool(rows)}
 
 
 def _standard_detail_fields(values: dict[str, str]) -> list[dict[str, Any]]:
     result = []
-    for field_id, label, max_len, _aliases in STANDARD_FIELDS:
+    for field_id, label, max_len, _aliases in STANDARD_FIELDS + REFERENCE_FIELDS:
+        required = field_id not in {"document_reference", "revision"}
+        if not required and not values.get(field_id):
+            continue
         result.append(
             {
                 "id": field_id,
                 "label": label,
                 "value": values.get(field_id, "")[:max_len],
                 "placeholder": f"Enter {label.lower()}",
-                "required": True,
+                "required": required,
                 "maxLength": max_len,
                 "wide": field_id == "product",
             }
@@ -333,6 +437,18 @@ def _detect_document_values(text: str) -> dict[str, str]:
         )
         if qty_match:
             values["qty"] = _clean(qty_match.group(1), 60)
+    explicit = {
+        "tender": r"(?:tender(?:\s*/\s*enquiry)?|enquiry|rfq)\s*(?:number|no\.?)",
+        "part": r"(?:part|item)\s*(?:number|no\.?)",
+        "qty": r"(?:quantity|qty\.?)",
+        "product": r"product description",
+        "document_reference": r"document reference",
+        "revision": r"revision(?:\s*/\s*issue date)?",
+    }
+    for field_id, label in explicit.items():
+        match = re.search(rf"^[ \t]*{label}[ \t]*[:*][ \t]*(\S[^\r\n]*)", text, re.IGNORECASE | re.MULTILINE)
+        if match:
+            values[field_id] = _clean(match.group(1).lstrip("* "))
     return values
 
 
@@ -345,9 +461,10 @@ def _boxes_overlap(first, second) -> bool:
     )
 
 
-def _extract_table_matrices(page, tables) -> list[list[list[str | None]]]:
+def _extract_table_matrices(page, tables, *, text_page=None) -> list[list[list[str | None]]]:
     """Read the text layer once and select characters by detected cell bounds."""
-    text_page = page.get_textpage()
+    if text_page is None:
+        text_page = page.get_textpage()
     text_lines = [
         (
             line["bbox"],
@@ -372,10 +489,64 @@ def _extract_table_matrices(page, tables) -> list[list[list[str | None]]]:
                     selected_lines.append(text)
         return "\n".join(selected_lines)
 
-    return [
-        [[cell_text(cell) for cell in row.cells] for row in table.rows]
-        for table in tables
+    matrices = []
+    for table in tables:
+        matrix = []
+        previous_cells = {}
+        for row in table.rows:
+            values = [cell_text(cell) for cell in row.cells]
+            serial = (values[0] or "").strip().rstrip(".") if values else ""
+            for index, cell in enumerate(row.cells):
+                if cell is not None:
+                    previous_cells[index] = (cell, values[index])
+                elif index and _NUMERIC_SERIAL.fullmatch(serial):
+                    previous, value = previous_cells.get(index, (None, None))
+                    if previous and previous[1] < row.bbox[1] < previous[3] - 0.1:
+                        values[index] = value
+            matrix.append(values)
+        matrices.append(matrix)
+    return matrices
+
+
+def _find_page_matrices(page, text_page, text: str) -> list[list[list[str | None]]]:
+    """Use ruled-table detection first, with layout analysis for uncovered tables."""
+    try:
+        tables = page.find_tables(use_layout=False).tables
+    except TypeError as exc:
+        if "use_layout" not in str(exc):
+            raise
+        return _extract_table_matrices(page, page.find_tables().tables, text_page=text_page)
+
+    matrices = _extract_table_matrices(page, tables, text_page=text_page) if tables else []
+    entries = [(table.bbox, matrix) for table, matrix in zip(tables, matrices)]
+    marks = [
+        line["bbox"]
+        for block in text_page.extractDICT()["blocks"]
+        for line in block.get("lines", [])
+        if _classification_cell("".join(span["text"] for span in line["spans"]))
     ]
+    uncovered = [mark for mark in marks if not any(_boxes_overlap(box, mark) for box, _ in entries)]
+    has_table_header = bool(_TABLE_HEADER.search(text)) or "required documents" in text.casefold()
+    if not uncovered and (entries or not has_table_header):
+        return matrices
+
+    layout_tables = page.find_tables().tables
+    layout_matrices = _extract_table_matrices(page, layout_tables, text_page=text_page)
+    for table, matrix in zip(layout_tables, layout_matrices):
+        box = table.bbox
+        overlaps = [entry for entry in entries if _boxes_overlap(box, entry[0])]
+        # Keep ruled tables that cover the same requirements and add any region only the layout pass found.
+        if overlaps and not any(_boxes_overlap(box, mark) for mark in uncovered):
+            continue
+        if overlaps:
+            old_coverage = sum(any(_boxes_overlap(other, mark) for other, _ in overlaps) for mark in marks)
+            new_coverage = sum(_boxes_overlap(box, mark) for mark in marks)
+            if new_coverage <= old_coverage:
+                continue
+            entries = [entry for entry in entries if entry not in overlaps]
+        entries.append((box, matrix))
+    entries.sort(key=lambda entry: (entry[0][1], entry[0][0]))
+    return [matrix for _, matrix in entries]
 
 
 def _import_digital_tables(data: bytes) -> dict[str, Any] | None:
@@ -385,32 +556,38 @@ def _import_digital_tables(data: bytes) -> dict[str, Any] | None:
         return None
 
     try:
-        document = pymupdf.open(stream=data, filetype="pdf")
         page_tables: list[tuple[int, list[list[str | None]]]] = []
         page_text: list[str] = []
         pages_with_tables: set[int] = set()
-        for page_number, page in enumerate(document, start=1):
-            page_text.append(page.get_text("text", sort=True))
-            found = page.find_tables().tables
-            if found:
-                pages_with_tables.add(page_number)
-                for matrix in _extract_table_matrices(page, found):
-                    page_tables.append((page_number, matrix))
+        with pymupdf.open(stream=data, filetype="pdf") as document:
+            for page_number, page in enumerate(document, start=1):
+                text_page = page.get_textpage(flags=pymupdf.TEXTFLAGS_TEXT)
+                text = text_page.extractText(sort=True)
+                page_text.append(text)
+                matrices = _find_page_matrices(page, text_page, text)
+                if matrices:
+                    pages_with_tables.add(page_number)
+                    page_tables.extend((page_number, matrix) for matrix in matrices)
         mapped = map_digital_table_matrices(page_tables)
-        if len(mapped["rows"]) < 2:
+        if not mapped["rows"]:
             return None
         values = _detect_document_values("\n".join(page_text))
         mapped["detailFields"] = _standard_detail_fields(values)
         mapped["nextId"] = len(mapped["rows"]) + 1
         mapped["nextFieldId"] = 1
         mapped["warnings"] = ["Layout-aware table extraction was used; verify the mapped rows against the source PDF."]
-        non_table_pages = sorted(set(range(1, len(document) + 1)) - pages_with_tables)
+        inferred = [row for row in mapped["rows"] if row.get("classificationInferred")]
+        if inferred:
+            pages = ", ".join(map(str, sorted({row["sourcePage"] for row in inferred})))
+            mapped["warnings"].append(
+                f"{len(inferred)} requirements on source pages {pages} had no classification and were set to Essential for review."
+            )
+        non_table_pages = sorted(set(range(1, len(page_text) + 1)) - pages_with_tables)
         reference_pages = sorted(set(mapped.get("referencePages", [])) | set(non_table_pages))
         mapped["referencePages"] = reference_pages
         if reference_pages:
             mapped["warnings"].append(
-                "Pages not mapped as requirements: " + ", ".join(map(str, reference_pages))
-                + ". Add relevant pages under Reference attachments."
+                "Pages not mapped as requirements: " + ", ".join(map(str, reference_pages)) + "."
             )
         missing = [field["label"] for field in mapped["detailFields"] if not field["value"]]
         if missing:
@@ -526,22 +703,34 @@ def map_extracted_text(text: str) -> dict[str, Any]:
 
     seen_custom: set[str] = set()
     custom_index = 1
+    reference_ids = {
+        alias: field_id for field_id, _label, _max_len, aliases in REFERENCE_FIELDS for alias in aliases
+    }
+    used_reference_ids: set[str] = set()
     for label, value in custom_pairs:
         canonical = _canonical_label(label)
         if canonical in seen_custom or canonical in aliases:
             continue
         seen_custom.add(canonical)
+        field_id = reference_ids.get(canonical)
+        if field_id:
+            if field_id in used_reference_ids:
+                continue
+            used_reference_ids.add(field_id)
+            value = value[:100]
+        else:
+            field_id = f"custom_{custom_index}"
+            custom_index += 1
         detail_fields.append(
             {
-                "id": f"custom_{custom_index}",
+                "id": field_id,
                 "label": label,
                 "value": value,
                 "placeholder": f"Enter {label.lower()}",
                 "required": False,
-                "maxLength": 300,
+                "maxLength": 100 if canonical in reference_ids else 300,
             }
         )
-        custom_index += 1
 
     seen_specs: set[str] = set()
     rows = []
@@ -796,6 +985,43 @@ def _import_scanned_pdf(data: bytes) -> dict[str, Any]:
     raise ValueError("No readable text was found in the scanned PDF")
 
 
+def _map_tec_form(data: bytes, filename: str) -> dict[str, Any]:
+    extracted = extract_acroform_pdf(data, filename)
+    rows: list[dict[str, Any]] = []
+    documents: list[dict[str, Any]] = []
+    for row in extracted["rows"]:
+        description = row["description"]
+        if row["classification"] == DOCUMENT_CLASSIFICATION:
+            if description and len(documents) < 500:
+                documents.append({"id": len(documents) + 1, "name": description[:300]})
+            continue
+        if not description or len(rows) >= 500:
+            continue
+        parameter = row["parameter"]
+        if parameter:
+            requirement = description.removeprefix(parameter + ": ")
+        else:
+            candidate, separator, value = description.partition(": ")
+            parameter, requirement = (candidate, value) if separator else ("", description)
+        rows.append({
+            "id": len(rows) + 1,
+            "text": description,
+            "parameter": parameter,
+            "requirement": requirement,
+            "classification": _classification_cell(row["classification"]) or "Essential",
+            "required": True,
+            "sourceSerial": row["serial"],
+        })
+    return {
+        "detailFields": _standard_detail_fields(extracted["meta"]),
+        "rows": rows,
+        "documents": documents,
+        "nextId": len(rows) + 1,
+        "nextFieldId": 1,
+        "warnings": ["TEC form definitions were imported. Review the requirements and required documents before issuing."],
+    }
+
+
 def import_normal_pdf(data: bytes, filename: str) -> dict[str, Any]:
     """Extract visible text from a regular PDF and return editable mapped fields."""
     if not data.startswith(b"%PDF-"):
@@ -810,7 +1036,8 @@ def import_normal_pdf(data: bytes, filename: str) -> dict[str, Any]:
                 raise ValueError("Password-protected PDFs are not supported") from exc
         if len(reader.pages) > 300:
             raise ValueError("PDF exceeds the 300-page import limit")
-        has_acroform_fields = bool(reader.get_fields())
+        fields = reader.get_fields() or {}
+        is_tec_form = "vendor_name" in fields and any(re.fullmatch(r"req_\d+_description", key) for key in fields)
         page_text = [(page.extract_text() or "").strip() for page in reader.pages]
     except ValueError:
         raise
@@ -818,19 +1045,20 @@ def import_normal_pdf(data: bytes, filename: str) -> dict[str, Any]:
         raise ValueError("The PDF could not be read") from exc
 
     text = "\n".join(value for value in page_text if value)
-    if len(text.strip()) < 10:
-        mapped = _import_scanned_pdf(data)
-    else:
-        if len(text) > 2_000_000:
-            text = text[:2_000_000]
-        # Digital technical specifications are usually tables. Prefer geometric
-        # cell extraction so merged rows, nested parameters, and compliance
-        # columns retain their meaning; use the text mapper for prose/list PDFs.
-        mapped = (
-            map_extracted_text(text)
-            if has_acroform_fields
-            else (_import_digital_tables(data) or map_extracted_text(text))
-        )
+    mapped = None
+    if is_tec_form:
+        try:
+            mapped = _map_tec_form(data, filename)
+        except ValueError:
+            # Visible definitions can still be mapped when an older PDF has incomplete fields.
+            pass
+    if mapped is None:
+        if len(text.strip()) < 10:
+            mapped = _import_scanned_pdf(data)
+        else:
+            # Prefer coordinates for tables so vendor answers are ignored and wrapped cells stay together.
+            mapped = _import_digital_tables(data) or map_extracted_text(text[:2_000_000])
+    mapped.setdefault("documents", [])
     mapped.update(
         {
             "file": filename,

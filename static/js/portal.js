@@ -407,7 +407,7 @@ function createForm() {
 
       <section class="panel import-panel">
         <div class="head">
-          <div><h2>Import a normal PDF</h2><span class="hint">Extract selectable text from a non-fillable PDF and map it into an editable fillable-form draft.</span></div>
+          <div><h2>Import a normal PDF</h2><span class="hint">Map tender details, technical requirements and required documents from a specification PDF.</span></div>
           <span class="pill">Text-based PDF</span>
         </div>
         <div class="body import-tools">
@@ -438,7 +438,7 @@ function createForm() {
 
       <section class="panel">
         <div class="head">
-          <div><h2>Tender &amp; product details</h2><span class="hint">Only fields marked Mandatory are included in the final PDF.</span></div>
+          <div><h2>Tender &amp; product details</h2><span class="hint">Mandatory fields and filled document references and revisions appear in the final PDF.</span></div>
           <span class="pill">* Mandatory and included</span>
         </div>
         <div class="body fields" id="detailFields"></div>
@@ -452,34 +452,24 @@ function createForm() {
         </div>
         <div class="scroller">
           <table>
-            <thead><tr><th style="width:65px">Sl. no.</th><th>Technical specification / requirement</th><th>Essential / Desirable</th><th style="width:135px">Final form</th><th style="width:90px">Actions</th></tr></thead>
+            <thead><tr><th style="width:65px">Sl. no.</th><th>Parameter</th><th>Description</th><th>Essential / Desirable</th><th style="width:135px">Final form</th><th style="width:90px">Actions</th></tr></thead>
             <tbody id="rows"></tbody>
           </table>
         </div>
         <div class="foot"><button type="button" class="primary" id="add">+ Add technical specification</button></div>
       </section>
 
-      <section class="panel" id="referencePanel">
+      <section class="panel">
         <div class="head">
-          <div><h2>Reference attachments</h2><span class="hint">Add product images, drawings or circuit diagrams as reference pages in the vendor PDF.</span></div>
+          <div><h2>Required Documents</h2><span class="hint">Add certificates or other documents the vendor must agree to provide.</span></div>
         </div>
-        <div class="body fields">
-          <div>
-            <label for="referenceFile">Reference file</label>
-            <input type="file" id="referenceFile" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
-            <span class="hint">PDF, PNG or JPEG up to 50 MB per file.</span>
-          </div>
-          <div>
-            <label for="referencePages">PDF pages (optional)</label>
-            <input type="text" id="referencePages" maxlength="200" placeholder="e.g. 7-11 or 1,3,5-7">
-            <span class="hint">Leave blank to include every page.</span>
-          </div>
+        <div class="scroller" id="documentTable" hidden>
+          <table>
+            <thead><tr><th style="width:65px">Sl. no.</th><th>Document name</th><th>Vendor response preview</th><th style="width:90px">Actions</th></tr></thead>
+            <tbody id="documentRows"></tbody>
+          </table>
         </div>
-        <div class="foot">
-          <button type="button" class="primary" id="addReference">Add reference</button>
-          <span class="status" id="referenceStatus" role="status"></span>
-        </div>
-        <div class="body" id="referenceList" hidden></div>
+        <div class="foot"><button type="button" class="primary" id="addDocument">+ Add required document</button></div>
       </section>
 
       <section class="panel">
@@ -504,6 +494,7 @@ function createForm() {
       <dialog id="dialog">
         <div class="head">
           <div><h2>Fillable PDF preview</h2><span id="pageCount" class="hint"></span></div>
+          <select id="previewPage" aria-label="Go to preview page" hidden></select>
           <div class="actions">
             <a id="openActualPDF" class="button-link" target="_blank" rel="noopener">Open actual PDF ↗</a>
             <button type="button" id="previewDownload" class="primary">Download PDF</button>
@@ -708,7 +699,8 @@ async function evaluate() {
       html += `<tr data-erow="${i}"><td>${i + 1}</td><td><input aria-label="Short description" data-label="${i}" value="${escapeHTML(r.label)}"><div class="muted">${escapeHTML(r.description)}</div></td>` +
         state.vendors.map((v, j) => {
           const cell = v.rows[r.id] || { status: 'Review Required', remarks: '', raw: '' };
-          return `<td data-evalcell="${i},${j}"><select data-status="${i},${j}">${choices.map(c => `<option ${c === cell.status ? 'selected' : ''}>${c}</option>`).join('')}</select><textarea data-remark="${i},${j}" placeholder="Remarks">${escapeHTML(cell.remarks)}</textarea><div class="eval-cell-alerts"></div></td>`;
+          const original = r.id.startsWith('doc_') && cell.raw ? `<div class="muted">${escapeHTML(cell.raw)}</div>` : '';
+          return `<td data-evalcell="${i},${j}">${original}<select data-status="${i},${j}">${choices.map(c => `<option ${c === cell.status ? 'selected' : ''}>${c}</option>`).join('')}</select><textarea data-remark="${i},${j}" placeholder="Remarks">${escapeHTML(cell.remarks)}</textarea><div class="eval-cell-alerts"></div></td>`;
         }).join('') + '</tr>';
     });
 
@@ -734,12 +726,14 @@ async function evaluate() {
         state.meta = v.meta;
         state.rows = v.rows.map(r => ({
           ...r,
-          label: r.description.includes(':') ? r.description.split(':')[0] : r.description.split(' ').slice(0, 6).join(' ')
+          label: (r.id.startsWith('doc_') ? r.description : r.parameter) ||
+            (r.description.includes(':') ? r.description.split(':')[0] : r.description.split(' ').slice(0, 6).join(' '))
         }));
       }
       const mismatch = JSON.stringify(v.meta) !== JSON.stringify(state.meta) ||
         v.rows.length !== state.rows.length ||
-        state.rows.some(r => !v.rows.some(x => x.id === r.id && x.description === r.description && x.classification === r.classification));
+        state.rows.some(r => !v.rows.some(x => x.id === r.id && x.description === r.description &&
+          x.parameter === r.parameter && x.classification === r.classification));
       if (mismatch) {
         errs.push(`${v.file}: tender or specification mismatch; excluded.`);
         continue;

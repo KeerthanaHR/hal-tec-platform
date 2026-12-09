@@ -515,7 +515,7 @@ async def import_regular_pdf(
     user: User = Depends(require_roles(ROLE_HOD, ROLE_FORM_CREATOR)),
     db: Session = Depends(get_db),
 ):
-    """Map a text-based, non-fillable PDF into an editable Stage I form draft."""
+    """Map source specification and document definitions into an editable Stage I draft."""
     name = file.filename or "source.pdf"
     data = await file.read()
     if len(data) > MAX_UPLOAD_BYTES:
@@ -529,7 +529,8 @@ async def import_regular_pdf(
         "form.source_pdf_imported",
         "form",
         "draft",
-        f"Mapped {name}: {len(result['detailFields'])} detail fields and {len(result['rows'])} requirements",
+        f"Mapped {name}: {len(result['detailFields'])} detail fields, "
+        f"{len(result['rows'])} requirements and {len(result['documents'])} required documents",
         user,
     )
     db.commit()

@@ -57,13 +57,15 @@ def generate_comparative_excel(
         for vendor in vendors:
             entry = vendor["rows"].get(rid, {})
             value = str(entry.get("status", "Review Required"))
+            if rid.startswith("doc_") and entry.get("raw"):
+                value += f"\nVendor response: {entry['raw']}"
             remark = str(entry.get("remarks", "")).strip()
             if remark and vendor.get("decision") != "Acceptable":
                 value += f"\nRemark: {remark}"
             responses.append(value)
         write_line(
             r,
-            [idx, part_no, row.get("label", rid)]
+            [idx, part_no, ("Required document: " if rid.startswith("doc_") else "") + row.get("label", rid)]
             + responses,
         )
         r += 1
@@ -132,7 +134,8 @@ def generate_comparative_excel(
         )
     for row_idx in range(1, r + 1):
         if row_idx != r - 1:
-            ws.row_dimensions[row_idx].height = 32
+            is_document = 4 <= row_idx < 4 + len(rows) and rows[row_idx - 4]["id"].startswith("doc_")
+            ws.row_dimensions[row_idx].height = 48 if is_document else 32
 
     ws.sheet_view.showGridLines = False
     ws.page_setup.orientation = "landscape"

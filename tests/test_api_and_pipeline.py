@@ -12,7 +12,8 @@ import pytest
 import pymupdf
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject, TextStringObject
 
 # Isolate test database and storage before importing app
 _TMP_DIR = Path(tempfile.mkdtemp(prefix="hal_tec_rbac_test_"))
@@ -23,9 +24,10 @@ os.environ["HAL_TEC_DATABASE_URL"] = f"sqlite:///{(_TMP_DIR / 'data' / 'test.db'
 from app.main import app  # noqa: E402
 from app.services.compliance_engine import compute_vendor_decision, recompute_all_decisions  # noqa: E402
 from app.services.excel_generator import generate_comparative_excel  # noqa: E402
-from app.services.pdf_extractor import extract_acroform_pdf  # noqa: E402
+from app.services.pdf_extractor import extract_acroform_pdf, verify_against_master_form  # noqa: E402
 from app.services.normal_pdf_importer import (  # noqa: E402
     _map_ocr_table_page,
+    import_normal_pdf,
     map_digital_table_matrices,
     map_extracted_text,
 )
@@ -433,6 +435,180 @@ def test_layout_table_mapping_handles_sections_compliance_only_and_long_rows():
     assert mapped["rows"][0]["text"].startswith("Testing Procedure - Aircraft A:")
     assert any(row["text"].startswith("Continuation of requirement 2:") for row in mapped["rows"])
     assert all(len(row["text"]) <= 1500 for row in mapped["rows"])
+
+
+def test_numbered_and_grouped_requirements_are_kept_as_separate_rows():
+    mapped = map_digital_table_matrices([(1, [
+        ["Sl. No.", "Parameter", None, "Description", "Essential / Desirable", "Vendor Compliance"],
+        ["1", "Input", "Voltage", "415 V", "Desirable", ""],
+        [None, None, "Frequency", "50 Hz", None, "Complied"],
+        ["2", "Display", None, "LCD", "", ""],
+        ["3", "Warranty", None, "12 months", "Essential", ""],
+    ])])
+    voltage, frequency, display, warranty = mapped["rows"]
+    assert (voltage["parameter"], voltage["requirement"]) == ("Input - Voltage", "415 V")
+    assert (frequency["parameter"], frequency["requirement"], frequency["classification"]) == (
+        "Input - Frequency", "50 Hz", "Desirable"
+    )
+    assert display["text"] == "Display: LCD"
+    assert display["classificationInferred"] is True
+    assert warranty["sourceSerial"] == "3"
+
+
+def test_enumerated_checks_and_unclassified_next_page_clause():
+    header = ["Sl. No.", "Description", "Essential / Desirable", "Vendor Compliance"]
+    mapped = map_digital_table_matrices([
+        (1, [header, ["", "(i) Power indicator\n(ii) Fault indicator", "Essential", "Complied"]]),
+        (2, [header, ["", "iii. Operating hour indicator", "", "Complied"]]),
+    ])
+    assert [row["text"] for row in mapped["rows"]] == [
+        "(i) Power indicator", "(ii) Fault indicator", "iii. Operating hour indicator"
+    ]
+    assert mapped["rows"][-1]["classificationInferred"] is True
+    assert mapped["rows"][-1]["sourcePage"] == 2
+
+
+@pytest.mark.parametrize("description_header", ["HAL Requirement", "Description"])
+def test_layout_import_preserves_shared_values_for_numbered_rows(description_header):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        x = [36, 74, 195, 415, 490, 550]
+        y = [60, 85, 110, 135]
+        for left in x:
+            page.draw_line((left, y[0]), (left, y[-1]))
+        for top in (y[0], y[1], y[3]):
+            page.draw_line((x[0], top), (x[-1], top))
+        page.draw_line((x[0], y[2]), (x[2], y[2]))
+        page.draw_line((x[3], y[2]), (x[-1], y[2]))
+        values = [
+            ["Sl. No.", "Parameter", description_header, "Classification", "Vendor Compliance"],
+            ["1", "Brush motor", "Verify against the rated load.", "Essential", ""],
+            ["2", "Vacuum motor", "", "Essential", ""],
+        ]
+        for top, row in zip(y, values):
+            for left, cell in zip(x, row):
+                page.insert_text((left + 4, top + 12), cell, fontsize=8)
+        mapped = import_normal_pdf(pdf.tobytes(), "merged.pdf")
+    assert [(row["parameter"], row["requirement"]) for row in mapped["rows"]] == [
+        ("Brush motor", "Verify against the rated load."),
+        ("Vacuum motor", "Verify against the rated load."),
+    ]
+
+
+def test_required_documents_map_verify_and_export():
+    mapped = map_digital_table_matrices([
+        (1, [
+            ["Sl. No.", "Parameter", "HAL Requirement", "Essential / Desirable", "Vendor Compliance"],
+            ["1", "Operating temperature", "-10 to 40 degrees C.", "Essential", "Complied"],
+        ]),
+        (2, [
+            ["Required Documents", "Vendor response"],
+            ["1\nCalibration certificate", "Agree to provide"],
+            ["2\nWarranty certificate", "Will not agree to provide"],
+        ]),
+    ])
+    assert [(row["parameter"], row["requirement"]) for row in mapped["rows"]] == [
+        ("Operating temperature", "-10 to 40 degrees C."),
+    ]
+    assert mapped["documents"] == [
+        {"id": 1, "name": "Calibration certificate"},
+        {"id": 2, "name": "Warranty certificate"},
+    ]
+    assert mapped["referencePages"] == []
+
+    choices = {
+        "doc_0001_response": "Agree to provide",
+        "doc_0002_response": "Will not agree to provide",
+    }
+    with pymupdf.open(stream=_demo_pdf("Demo Vendor"), filetype="pdf") as pdf:
+        page = pdf.new_page()
+        doc_fields = {f"doc_{d['id']:04d}_description": d["name"] for d in mapped["documents"]}
+        for index, (name, value) in enumerate((doc_fields | choices).items()):
+            widget = pymupdf.Widget()
+            widget.field_name = name
+            widget.field_value = value
+            widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+            if name in choices:
+                widget.field_type = pymupdf.PDF_WIDGET_TYPE_COMBOBOX
+                widget.choice_values = ["", *choices.values()]
+            widget.rect = pymupdf.Rect(36, 45 + index * 25, 235, 65 + index * 25)
+            page.add_widget(widget)
+        extracted = extract_acroform_pdf(pdf.tobytes(), "submitted.pdf")
+    document_rows = extracted["rows"][-2:]
+    assert [(row["raw"], row["status"]) for row in document_rows] == [
+        ("Agree to provide", "Complied"),
+        ("Will not agree to provide", "Not Complied"),
+    ]
+
+    master = {
+        "rows": [
+            {"id": int(row["id"][4:]), "text": row["description"], "classification": row["classification"]}
+            for row in extracted["rows"][:-2]
+        ],
+        "documents": mapped["documents"],
+    }
+    assert verify_against_master_form(extracted, json.dumps(master)) == (True, [])
+    master["documents"][0]["name"] = "Different certificate"
+    assert not verify_against_master_form(extracted, json.dumps(master))[0]
+
+    rows = [dict(row, label=row["description"]) for row in document_rows]
+    vendor = {"vendor": extracted["vendor"], "file": extracted["file"], "rows": {row["id"]: row for row in rows}}
+    workbook = load_workbook(io.BytesIO(generate_comparative_excel(extracted["meta"], rows, [vendor])))
+    assert workbook["Technical Evaluation"]["C5"].value == "Required document: Warranty certificate"
+    assert workbook["Technical Evaluation"]["D5"].value == "Not Complied\nVendor response: Will not agree to provide"
+
+
+def test_document_radio_group_with_unselected_widget_value():
+    writer = PdfWriter(clone_from=io.BytesIO(_demo_pdf("Demo Vendor")))
+    with pymupdf.open() as doc:
+        definition_page = doc.new_page()
+        definition = pymupdf.Widget()
+        definition.field_name = "doc_0001_description"
+        definition.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        definition.field_value = "ISO Certificate"
+        definition.rect = pymupdf.Rect(36, 60, 185, 75)
+        definition_page.add_widget(definition)
+        writer.append(PdfReader(io.BytesIO(doc.tobytes())))
+    page = writer.pages[-1]
+
+    name = NameObject
+    options = ("/AgreeToProvide", "/WillNotAgreeToProvide")
+    group = DictionaryObject({
+        name("/FT"): name("/Btn"),
+        name("/T"): TextStringObject("doc_0001_response"),
+        name("/Ff"): NumberObject(49152),
+        name("/V"): name(options[0]),
+        name("/Kids"): ArrayObject(),
+    })
+    group_ref = writer._add_object(group)
+    writer.root_object["/AcroForm"]["/Fields"].append(group_ref)
+    appearance = DecodedStreamObject()
+    appearance.update({
+        name("/Type"): name("/XObject"),
+        name("/Subtype"): name("/Form"),
+        name("/BBox"): ArrayObject([NumberObject(v) for v in (0, 0, 12, 12)]),
+    })
+    appearance.set_data(b"")
+    appearance_ref = writer._add_object(appearance)
+    for index, state in enumerate((options[0], "/Off")):
+        child = writer.add_annotation(page, DictionaryObject({
+            name("/Subtype"): name("/Widget"),
+            name("/Parent"): group_ref,
+            name("/Rect"): ArrayObject([NumberObject(v) for v in (36, 700 - 20 * index, 48, 712 - 20 * index)]),
+            name("/AS"): name(state),
+            name("/V"): name(state),
+            name("/AP"): DictionaryObject({
+                name("/N"): DictionaryObject({name("/Off"): appearance_ref, name(options[index]): appearance_ref})
+            }),
+        }))
+        group["/Kids"].append(child.indirect_reference)
+
+    output = io.BytesIO()
+    writer.write(output)
+    row = extract_acroform_pdf(output.getvalue(), "submitted.pdf")["rows"][-1]
+    assert row["description"] == "ISO Certificate"
+    assert row["raw"] == "Agree to provide"
+    assert row["status"] == "Complied"
 
 
 def test_final_excel_hides_queries_only_for_acceptable_offers():

@@ -80,6 +80,7 @@ td,th{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}
 td:first-child{font-weight:600;color:var(--muted)}
 .row-action button{padding:7px 9px}
 .desc{min-width:270px}
+.parameter{min-width:160px}
 .classification{width:160px}
 .table-check{padding-top:9px}
 .foot{padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
@@ -101,10 +102,13 @@ footer{text-align:center;color:var(--muted);font-size:12px}
 #dialog .head,#dialog .foot{flex-shrink:0}
 #dialog .foot{border-top:1px solid var(--line);background:#fff}
 .preview-pages{overflow:auto;min-height:0;height:70vh;background:#ECEAF4;padding:20px;overscroll-behavior:contain}
+.preview-navigation{align-self:flex-start;width:auto;margin:8px 12px}
 .preview-sheet{background:#fff;width:595.28px;margin:0 auto 20px;box-shadow:0 4px 14px rgba(47,43,61,.14);line-height:0}
 .preview-sheet:last-child{margin-bottom:0}
 .preview-sheet svg{display:block}
 .preview-field{display:block;width:100%;height:100%;min-height:0;resize:none;border:.7px solid #849fb9;border-radius:0;background:#f4f2fd;color:#4B465C;font:9px/1.2 Arial,Helvetica,sans-serif;padding:3px;outline:none;box-sizing:border-box}
+.preview-radio{display:block;width:12px;height:12px;margin:0;padding:0;accent-color:#17344b}
+.document-choice{display:flex;margin:0 0 5px}
 .preview-field:focus{outline:1px solid var(--blue);box-shadow:none}
 .preview-field::placeholder{color:#827E91;font-size:9px}
 .button-link{display:inline-flex;align-items:center;font:600 13px "Public Sans","Segoe UI",system-ui,sans-serif;text-decoration:none;color:var(--navy);background:#fff;border:1px solid #DBDADE;border-radius:8px;padding:9px 15px;white-space:nowrap}
